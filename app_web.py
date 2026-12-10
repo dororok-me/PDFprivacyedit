@@ -29,7 +29,11 @@ from engine import redact_file, CATEGORIES, DEFAULT_ON
 UI = os.path.join(BASE, "ui", "index.html")
 
 # 저장 파일명 규칙. {이름}=원본 파일 이름(확장자 제외), {번호}=목록 순번(001, 002, …)
+# 명단 엑셀을 넣으면 {조번}(면접 조번) {수험번호} {접수번호} {대기실} 도 쓸 수 있다.
 DEFAULT_NAME = "{이름}_삭제본"
+ROSTER_NAME = "{조번}"                      # 명단을 넣었을 때 기본 규칙
+ROSTER_FIELDS = ("조번", "수험번호", "접수번호", "대기실")
+VAR_FIELDS = ("이름", "번호") + ROSTER_FIELDS
 _BAD_CHARS = re.compile(r'[\\/:*?"<>|\r\n\t]')
 
 
@@ -37,16 +41,91 @@ def clean_pattern(pattern):
     pattern = _BAD_CHARS.sub("", (pattern or "").strip())
     if not pattern:
         pattern = DEFAULT_NAME
-    if "{이름}" not in pattern and "{번호}" not in pattern:   # 규칙에 변하는 부분이 없으면 순번을 붙여 겹치지 않게
+    if not any("{%s}" % k in pattern for k in VAR_FIELDS):   # 규칙에 변하는 부분이 없으면 순번을 붙여 겹치지 않게
         pattern += "_{번호}"
     return pattern
 
 
-def make_name(pattern, path, n, total):
+def make_name(pattern, path, n, total, info=None):
+    """info: 명단에서 찾은 {조번, 수험번호, 접수번호, 대기실}. 없으면 그 자리에 '미확인'이 들어간다."""
     stem, ext = os.path.splitext(os.path.basename(path))
     width = max(3, len(str(total)))
     name = pattern.replace("{이름}", stem).replace("{번호}", str(n).zfill(width))
+    for k in ROSTER_FIELDS:
+        if "{%s}" % k in name:
+            v = (info or {}).get(k) or ""
+            name = name.replace("{%s}" % k, _BAD_CHARS.sub("", v) if v else "미확인_" + stem)
     return name + (ext if ext.lower() == ".pdf" else ".pdf")
+
+
+# ---------------------------------------------------------------------------
+# 명단 엑셀: 접수번호 → 면접 조번 등. 파일 이름 속 숫자 중 접수번호와 맞는 것을 찾는다.
+# ---------------------------------------------------------------------------
+ROSTER_HEADERS = {           # 열 제목(공백 제거)에 이 글자가 들어 있으면 그 열로 본다
+    "접수번호": ("접수번호", "접수번"),
+    "조번":     ("면접조번", "조번", "면접조"),
+    "수험번호": ("수험번호",),
+    "대기실":   ("대기실",),
+}
+
+
+def _norm_no(v):
+    """접수번호를 비교용 문자열로: 1062.0 → '1062', ' 0105 ' → '105'"""
+    if v is None:
+        return ""
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    s = str(v).strip()
+    return s.lstrip("0") or "0"
+
+
+def load_roster(path):
+    """엑셀에서 접수번호 표를 읽어 {접수번호: {조번, 수험번호, 접수번호, 대기실}} 반환. (시트 이름, 표) 튜플."""
+    import openpyxl
+    wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
+    try:
+        for ws in wb.worksheets:
+            rows = list(ws.iter_rows(values_only=True))
+            for hi, row in enumerate(rows[:20]):
+                cells = [str(c).replace(" ", "") if c is not None else "" for c in row]
+                cols = {}
+                for key, names in ROSTER_HEADERS.items():
+                    for ci, c in enumerate(cells):
+                        if c and any(n in c for n in names):
+                            cols[key] = ci
+                            break
+                if "접수번호" in cols and "조번" in cols:
+                    table = {}
+                    for r in rows[hi + 1:]:
+                        no = _norm_no(r[cols["접수번호"]] if cols["접수번호"] < len(r) else None)
+                        if not no:
+                            continue
+                        info = {}
+                        for k, ci in cols.items():
+                            v = r[ci] if ci < len(r) else None
+                            if isinstance(v, float) and v.is_integer():
+                                v = int(v)
+                            info[k] = "" if v is None else str(v).strip()
+                        info["접수번호"] = no
+                        table[no] = info
+                    if table:
+                        return ws.title, table
+        raise ValueError("'접수번호'와 '면접 조번' 열이 있는 표를 찾지 못했습니다. 첫 줄에 열 제목이 있어야 합니다.")
+    finally:
+        wb.close()
+
+
+def find_in_roster(path, table):
+    """파일 이름에 들어 있는 숫자들 가운데 명단의 접수번호와 맞는 것 → 그 학생 정보. 없으면 None"""
+    if not table:
+        return None
+    stem = os.path.splitext(os.path.basename(path))[0]
+    nums = re.findall(r"\d+", stem)
+    for m in sorted(nums, key=lambda x: -len(x.lstrip("0"))):   # 긴 숫자(접수번호 4자리)부터
+        info = table.get(_norm_no(m))
+        if info:
+            return info
+    return None
 
 
 # pywebview 6는 js_api 객체의 공개 속성(밑줄 없는 이름)을 모두 재귀적으로 훑어 JS 스텁을 만든다.
@@ -62,10 +141,39 @@ class Api:
         self._win = None
         self._running = False
         self._logs = []
+        self._roster = None          # {접수번호: {...}}  (밑줄 이름: pywebview 가 공개 속성을 훑지 않게)
+        self._roster_path = None
 
     # ---------------- 상태 ----------------
     def categories(self):
-        return {"all": CATEGORIES, "default": sorted(DEFAULT_ON), "name_pattern": DEFAULT_NAME}
+        return {"all": CATEGORIES, "default": sorted(DEFAULT_ON), "name_pattern": DEFAULT_NAME,
+                "roster_pattern": ROSTER_NAME}
+
+    # ---------------- 명단 엑셀 (접수번호 → 면접 조번) ----------------
+    def pick_roster(self):
+        r = self._win.create_file_dialog(OPEN_DIALOG, allow_multiple=False,
+                                        file_types=("엑셀 파일 (*.xlsx;*.xlsm)",))
+        p = self._one_path(r)
+        if not p:
+            return {"ok": False, "msg": None}
+        try:
+            sheet, table = load_roster(p)
+        except Exception as e:
+            self._log(f"명단 읽기 실패 {p}: {e}")
+            return {"ok": False, "msg": f"명단을 읽지 못했습니다: {e}"}
+        self._roster, self._roster_path = table, p
+        self._log(f"명단 불러옴: {p} (시트 '{sheet}', {len(table)}명)")
+        return {"ok": True, "path": p, "name": os.path.basename(p), "count": len(table), "sheet": sheet}
+
+    def clear_roster(self):
+        self._roster, self._roster_path = None, None
+        return True
+
+    def lookup(self, paths):
+        """각 파일이 명단의 누구인지 미리 보기. {path: {조번,…} | None}"""
+        if not self._roster:
+            return {}
+        return {p: find_in_roster(p, self._roster) for p in paths}
 
     # ---------------- 파일 선택 ----------------
     def pick_files(self):
@@ -138,6 +246,8 @@ class Api:
         if any(os.path.dirname(j["path"]) == dst for j in jobs):
             return {"ok": False, "msg": "원본이 있는 폴더를 저장 폴더로 쓸 수 없습니다."}
         name_pattern = clean_pattern(name_pattern)
+        if any("{%s}" % k in name_pattern for k in ROSTER_FIELDS) and not self._roster:
+            return {"ok": False, "msg": "파일명 규칙에 {조번} 같은 명단 항목이 있는데 명단 엑셀을 넣지 않았습니다."}
         os.makedirs(dst, exist_ok=True)
         dirs = sorted({os.path.dirname(j["path"]) for j in jobs})
         self._log(f"실행: 파일 {len(jobs)}개 (원본 폴더 {len(dirs)}곳: {'; '.join(dirs)}) → {dst}  파일명 규칙: {name_pattern}")
@@ -156,7 +266,11 @@ class Api:
         report, used = {}, set()
         for n, j in enumerate(jobs, 1):
             path, cats = j["path"], set(j["cats"])
-            f = make_name(name_pattern, path, n, len(jobs))
+            info = find_in_roster(path, self._roster) if self._roster else None
+            f = make_name(name_pattern, path, n, len(jobs), info)
+            unmatched = bool(self._roster) and info is None and any("{%s}" % k in name_pattern for k in ROSTER_FIELDS)
+            if unmatched:
+                self._log(f"⚠ 명단에서 접수번호를 찾지 못함: {os.path.basename(path)} → {f}")
             if f in used:
                 stem, ext = os.path.splitext(f); k = 2
                 while f"{stem}({k}){ext}" in used: k += 1
@@ -164,9 +278,9 @@ class Api:
             used.add(f)
             try:
                 hits, sources = redact_file(path, os.path.join(dst, f), cats, ocr=ocr)
-                report[f] = {"원본": path, "pages": {str(k + 1): v for k, v in sources.items()},
+                report[f] = {"원본": path, "명단": info, "pages": {str(k + 1): v for k, v in sources.items()},
                              "hits": [h.as_dict() for h in hits]}
-                warn = any(v == "none" for v in sources.values())
+                warn = any(v == "none" for v in sources.values()) or unmatched
                 self._emit("onFileDone", {"path": path, "hits": len(hits), "warn": warn, "n": n, "total": len(jobs)})
                 src = {"text": 0, "ocr": 0, "none": 0}
                 for v in sources.values(): src[v] = src.get(v, 0) + 1
@@ -216,7 +330,7 @@ class Api:
 if __name__ == "__main__":
     try:
         api = Api()
-        api._win = webview.create_window("PDF 개인 정보 제거기", UI, js_api=api, width=1060, height=720,
+        api._win = webview.create_window("PDF 개인 정보 제거기", UI, js_api=api, width=1060, height=780,
                                         min_size=(900, 620), background_color="#f3efe6")
         api._win.events.loaded += api.attach_drop
         webview.start(debug=False)

@@ -36,6 +36,10 @@ header{display:flex;align-items:center}
 .field .k{color:#888;white-space:nowrap}.field .v{flex:1;color:#333;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.field .v.empty{color:#aaa}
 .field.name{flex:0 0 240px;cursor:default}.field input{flex:1;min-width:0;border:0;background:transparent;font:inherit;color:#333;user-select:text;outline:none}
 .field .help{color:#aaa;font-size:12px;cursor:help}
+.roster{display:flex;align-items:center;gap:12px;margin-top:10px;font-size:13px;color:#666}
+.roster .field{flex:0 1 520px}.roster .v.on{color:#1a6e3a;font-weight:600}
+.roster .lnk{padding:0}
+.row .grp{color:#1a6e3a;font-size:12px;white-space:nowrap;margin-left:6px}.row .grp.none{color:#c33}
 .cta{display:inline-flex;align-items:center;gap:14px;white-space:nowrap;background:#111;color:#fff;border-radius:40px;padding:8px 26px 8px 8px;font-weight:700;font-size:18px}
 .cta:hover{background:#000}.cta:disabled{opacity:.45;cursor:default}
 .cta .dot{width:44px;height:44px;border-radius:50%;background:#f6c634;display:flex;align-items:center;justify-content:center;color:#111;font-size:15px}
@@ -83,9 +87,14 @@ pre{margin:0;background:#1d1b17;color:#e9e4d6;border-radius:14px;padding:14px;fo
  <div class="chips" id="chips"><span class="lbl">삭제할 항목:</span></div>
  <div class="bottom">
   <div class="field" onclick="pickDst()"><span class="k">저장 →</span><span class="v empty" id="dst">저장 폴더를 정하세요</span><span>📂</span></div>
-  <div class="field name" title="저장될 파일 이름 규칙&#10;{이름} = 원본 파일 이름 (확장자 제외)&#10;{번호} = 목록 순번 (001, 002, …)&#10;예) {이름}_삭제본 → 홍길동_삭제본.pdf&#10;예) 지원자{번호} → 지원자001.pdf"><span class="k">파일명</span><input id="namePat" value="{이름}_삭제본" spellcheck="false"><span class="help">ⓘ</span></div>
+  <div class="field name" title="저장될 파일 이름 규칙&#10;{이름} = 원본 파일 이름 (확장자 제외)&#10;{번호} = 목록 순번 (001, 002, …)&#10;명단 엑셀을 넣으면: {조번} {수험번호} {접수번호} {대기실}&#10;예) {이름}_삭제본 → 홍길동_삭제본.pdf&#10;예) {조번} → 월요일 오전 1조 01번.pdf&#10;예) {수험번호}_{조번} → 21001_월요일 오전 1조 01번.pdf"><span class="k">파일명</span><input id="namePat" value="{이름}_삭제본" spellcheck="false"><span class="help">ⓘ</span></div>
   <button class="btn" id="openBtn" onclick="openDst()" style="padding:14px 20px;white-space:nowrap">📂 저장된 폴더 열기</button>
   <button class="cta" id="run" onclick="run()"><span class="dot" id="runDot">▶</span><span id="runTxt">삭제 실행</span></button>
+ </div>
+ <div class="roster">
+  <div class="field" onclick="pickRoster()" title="접수번호·면접 조번이 있는 엑셀을 넣으면 파일 이름 속 접수번호로 학생을 찾아&#10;{조번} {수험번호} {접수번호} {대기실} 로 파일명을 만들 수 있습니다"><span class="k">명단 엑셀 (선택)</span><span class="v empty" id="roster">접수번호 → 면접 조번 명단 (xlsx)</span><span>📑</span></div>
+  <button class="lnk" id="rosterClear" onclick="clearRoster()" style="display:none">명단 해제</button>
+  <span id="rosterHint">명단을 넣으면 파일명이 자동으로 <b>{조번}</b>으로 바뀝니다 · 접수번호를 못 찾은 파일은 "미확인_원본이름"으로 저장</span>
  </div>
 </section>
 
@@ -115,11 +124,12 @@ pre{margin:0;background:#1d1b17;color:#e9e4d6;border-radius:14px;padding:14px;fo
 
 <script>
 let CATS={}, global=new Set(), files=[], dstPath="", ocr=true, running=false, sel=null, fpSet=null, logs=[];
+let DEFAULT_PAT="{이름}_삭제본", ROSTER_PAT="{조번}", roster=null;   // roster: {name,count} 명단이 들어 있으면
 const $=id=>document.getElementById(id);
 const api=()=>window.pywebview.api;
 
 window.addEventListener('pywebviewready', async()=>{
-  const c=await api().categories(); CATS=c.all; global=new Set(c.default); if(c.name_pattern)$('namePat').value=c.name_pattern; renderChips();
+  const c=await api().categories(); CATS=c.all; global=new Set(c.default); if(c.name_pattern){DEFAULT_PAT=c.name_pattern;$('namePat').value=c.name_pattern} if(c.roster_pattern)ROSTER_PAT=c.roster_pattern; renderChips();
 });
 // 브라우저에서 화면만 볼 때(pywebview 없음) 기본 항목으로 표시
 setTimeout(()=>{ if(!Object.keys(CATS).length){
@@ -140,7 +150,31 @@ function setRun(done){ doneState=done; $('run').classList.toggle('done',done); $
 async function addItems(items,quiet){
   let n=0; if(doneState) setRun(false); for(const it of items){ if(!files.some(f=>f.path===it.path)){files.push({...it,status:'wait'});n++} }
   if(files.length&&!dstPath){dstPath=await api().default_dst(files[0].path); renderDst()}
-  renderRows(); if(!quiet) toast(`PDF ${n}개 추가`);
+  await refreshLookup(); renderRows(); if(!quiet) toast(`PDF ${n}개 추가`);
+}
+// 명단 엑셀: 각 파일이 명단의 누구인지(조번) 미리 조회
+async function refreshLookup(){
+  if(!roster||!files.length){files.forEach(f=>f.info=undefined);return}
+  const m=await api().lookup(files.map(f=>f.path));
+  files.forEach(f=>f.info=m[f.path]||null);
+}
+async function pickRoster(){
+  const r=await api().pick_roster();
+  if(!r.ok){ if(r.msg)toast(r.msg); return }
+  roster={name:r.name,count:r.count};
+  const e=$('roster'); e.textContent=`${r.name} · ${r.count}명`; e.classList.remove('empty'); e.classList.add('on');
+  $('rosterClear').style.display=''; $('rosterHint').style.display='none';
+  const np=$('namePat'); if(!np.value.trim()||np.value.trim()===DEFAULT_PAT) np.value=ROSTER_PAT;
+  await refreshLookup(); renderRows();
+  const miss=files.filter(f=>f.info===null).length;
+  toast(miss?`명단 ${r.count}명 불러옴 · 접수번호를 못 찾은 파일 ${miss}개`:`명단 ${r.count}명 불러옴`);
+}
+async function clearRoster(){
+  await api().clear_roster(); roster=null;
+  const e=$('roster'); e.textContent='접수번호 → 면접 조번 명단 (xlsx)'; e.classList.add('empty'); e.classList.remove('on');
+  $('rosterClear').style.display='none'; $('rosterHint').style.display='';
+  const np=$('namePat'); if(np.value.trim()===ROSTER_PAT) np.value=DEFAULT_PAT;
+  await refreshLookup(); renderRows();
 }
 async function pickFiles(){addItems(await api().pick_files())}
 async function pickFolder(){
@@ -173,7 +207,8 @@ function renderRows(){
   if(!files.length){r.innerHTML='<div class="empty">아직 파일이 없습니다. 위에 끌어다 놓거나 클릭해서 추가하세요.</div>'}
   else r.innerHTML=files.map((f,i)=>{
     const st={wait:['대기',''],done:[`✔ ${f.hits}곳`,'done'],warn:[`⚠ ${f.hits}곳 · 텍스트 없음`,'warn'],err:['✖ 오류','err']}[f.status];
-    return `<div class="row ${sel===i?'sel':''}" onclick="openFile(${i})" title="${f.path}">📄 ${f.name} ${isOverride(f)?'<span class="star">★</span>':''}<span class="dir">${f.dir||''}</span><span class="st ${st[1]}">${st[0]}</span></div>`}).join('');
+    const grp=!roster?'':(f.info?`<span class="grp">→ ${f.info['조번']}</span>`:'<span class="grp none">⚠ 명단에 접수번호 없음</span>');
+    return `<div class="row ${sel===i?'sel':''}" onclick="openFile(${i})" title="${f.path}">📄 ${f.name} ${isOverride(f)?'<span class="star">★</span>':''}${grp}<span class="dir">${f.dir||''}</span><span class="st ${st[1]}">${st[0]}</span></div>`}).join('');
   $('sDone').textContent=files.filter(f=>f.status==='done').length;
   $('sWait').textContent=files.filter(f=>f.status==='wait').length;
   $('sWarn').textContent=files.filter(f=>f.status==='warn'||f.status==='err').length;
