@@ -130,10 +130,10 @@ def find_in_roster(path, table):
 
 class Api:
     def __init__(self):
-        self.win = None
-        self.running = False
-        self.logs = []
-        self._roster = None          # {접수번호: {...}}
+        self._win = None
+        self._running = False
+        self._logs = []
+        self._roster = None          # {접수번호: {...}}  (밑줄 이름: pywebview 가 공개 속성을 JS 에 노출하며 창 객체를 재귀 탐색하다 멈추는 문제 방지)
         self._roster_path = None
 
     # ---------------- 상태 ----------------
@@ -171,10 +171,10 @@ class Api:
     def _dialog(self, *args, **kw):
         """파일 선택 창은 반드시 화면(UI) 스레드에서 열어야 함.
         윈도우에서 다른 스레드에서 열면 본 창이 '응답 없음'이 되고 선택 창이 뒤로 숨는다."""
-        fn = lambda: self.win.create_file_dialog(*args, **kw)
+        fn = lambda: self._win.create_file_dialog(*args, **kw)
         if sys.platform == "win32":
             try:
-                form = self.win.native
+                form = self._win.native
                 if form is not None and form.InvokeRequired:
                     from System import Func, Type
                     box = {}
@@ -267,7 +267,7 @@ class Api:
     # ---------------- 실행 ----------------
     def run(self, jobs, dst, ocr, name_pattern=DEFAULT_NAME):
         """jobs: [{path, cats:[...]}], name_pattern: 저장 파일명 규칙 ({이름}=원본 이름, {번호}=순번)"""
-        if self.running:
+        if self._running:
             return {"ok": False, "msg": "이미 실행 중입니다."}
         if not jobs:
             return {"ok": False, "msg": "PDF 파일을 먼저 추가하세요."}
@@ -290,15 +290,15 @@ class Api:
         os.makedirs(dst, exist_ok=True)
         dirs = sorted({os.path.dirname(j["path"]) for j in jobs})
         self._log(f"실행: 파일 {len(jobs)}개 (원본 폴더 {len(dirs)}곳: {'; '.join(dirs)}) → {dst}  파일명 규칙: {name_pattern}")
-        self.running = True
+        self._running = True
         threading.Thread(target=self._work, args=(jobs, dst, ocr, name_pattern), daemon=True).start()
         return {"ok": True}
 
     def _emit(self, fn, payload):
-        self.win.evaluate_js(f"{fn}({json.dumps(payload, ensure_ascii=False)})")
+        self._win.evaluate_js(f"{fn}({json.dumps(payload, ensure_ascii=False)})")
 
     def _log(self, s):
-        self.logs.append(s)
+        self._logs.append(s)
         self._emit("onLog", s)
 
     def _work(self, jobs, dst, ocr, name_pattern=DEFAULT_NAME):
@@ -338,17 +338,17 @@ class Api:
             json.dump(report, fp, ensure_ascii=False, indent=1)
         try:                                 # 문제가 생기면 이 파일만 보내 주면 됨
             with open(os.path.join(dst, "_log.txt"), "w", encoding="utf-8") as fp:
-                fp.write("\n".join(self.logs))
+                fp.write("\n".join(self._logs))
         except OSError:
             pass
-        self.running = False
+        self._running = False
         self._log(f"완료. 저장 위치: {dst}")
         self._emit("onAllDone", {"dst": dst})
 
     # ---------------- 드래그 앤 드롭 (파이썬 쪽 리스너로만 전체 경로를 받을 수 있음) ----------------
     def attach_drop(self):
         try:
-            el = self.win.dom.get_element("#drop")
+            el = self._win.dom.get_element("#drop")
             el.events.drop += self._on_drop
         except Exception:
             self._log("드롭 리스너 등록 실패\n" + traceback.format_exc())
@@ -362,14 +362,14 @@ class Api:
 
     # ---------------- 성적 추출 ----------------
     def extract_grades(self, paths, dst):
-        if self.running:
+        if self._running:
             return {"ok": False, "msg": "이미 실행 중입니다."}
         if not paths:
             return {"ok": False, "msg": "PDF 파일을 먼저 추가하세요."}
         if not dst:
             return {"ok": False, "msg": "저장 폴더를 정하세요."}
         os.makedirs(dst, exist_ok=True)
-        self.running = True
+        self._running = True
         threading.Thread(target=self._grades_work, args=(paths, dst), daemon=True).start()
         return {"ok": True}
 
@@ -385,7 +385,7 @@ class Api:
             self._log("성적 추출 실패\n" + traceback.format_exc())
             self._emit("onGradesDone", {"ok": False})
         finally:
-            self.running = False
+            self._running = False
 
     # ---------------- 기타 ----------------
     def open_folder(self, d):
@@ -397,15 +397,15 @@ class Api:
         return True
 
     def get_logs(self):
-        return self.logs
+        return self._logs
 
 
 if __name__ == "__main__":
     try:
         api = Api()
-        api.win = webview.create_window("PDF 개인 정보 제거기", UI, js_api=api, width=1060, height=780,
+        api._win = webview.create_window("PDF 개인 정보 제거기", UI, js_api=api, width=1060, height=780,
                                         min_size=(900, 620), background_color="#f3efe6")
-        api.win.events.loaded += api.attach_drop
+        api._win.events.loaded += api.attach_drop
         webview.start(debug=False)
     except Exception:
         _crash(traceback.format_exc()); sys.exit(1)
