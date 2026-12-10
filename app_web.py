@@ -299,6 +299,37 @@ class Api:
                 out.append({"path": c, "name": os.path.basename(c), "dir": os.path.dirname(c)})
         return out
 
+    @staticmethod
+    def _find_file(p):
+        """그 경로의 파일을 돌려준다. 없으면 한글 정규화(NFC/NFD)·대소문자만 다른 같은 이름을 폴더에서 찾는다."""
+        import unicodedata
+        if os.path.isfile(p):
+            return p
+        for form in ("NFC", "NFD"):
+            q = unicodedata.normalize(form, p)
+            if os.path.isfile(q):
+                return q
+        d, b = os.path.dirname(p), os.path.basename(p)
+        want = unicodedata.normalize("NFC", b).casefold()
+        try:
+            for n in os.listdir(d):
+                if unicodedata.normalize("NFC", n).casefold() == want and os.path.isfile(os.path.join(d, n)):
+                    return os.path.join(d, n)
+        except OSError:
+            pass
+        return None
+
+    @staticmethod
+    def _missing_detail(p):
+        d = os.path.dirname(p)
+        if not os.path.isdir(d):
+            return f"파일 없음: {p}\n  폴더 자체가 없음: {d}"
+        try:
+            names = [n for n in os.listdir(d) if n.lower().endswith(".pdf")][:30]
+        except OSError as e:
+            names = [f"(폴더를 읽지 못함: {e})"]
+        return f"파일 없음: {p}\n  폴더는 있음. 폴더 안 PDF {len(names)}개: " + " | ".join(names)
+
     def default_dst(self, first_path):
         base = os.path.dirname(first_path)
         return os.path.join(os.path.dirname(base), os.path.basename(base) + "_삭제본")
