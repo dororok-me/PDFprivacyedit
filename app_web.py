@@ -237,6 +237,37 @@ class Api:
                 out.append({"path": c, "name": os.path.basename(c), "dir": os.path.dirname(c)})
         return out
 
+    @staticmethod
+    def _find_file(p):
+        """그 경로의 파일을 돌려준다. 없으면 한글 정규화(NFC/NFD)·대소문자만 다른 같은 이름을 폴더에서 찾는다."""
+        import unicodedata
+        if os.path.isfile(p):
+            return p
+        for form in ("NFC", "NFD"):
+            q = unicodedata.normalize(form, p)
+            if os.path.isfile(q):
+                return q
+        d, b = os.path.dirname(p), os.path.basename(p)
+        want = unicodedata.normalize("NFC", b).casefold()
+        try:
+            for n in os.listdir(d):
+                if unicodedata.normalize("NFC", n).casefold() == want and os.path.isfile(os.path.join(d, n)):
+                    return os.path.join(d, n)
+        except OSError:
+            pass
+        return None
+
+    @staticmethod
+    def _missing_detail(p):
+        d = os.path.dirname(p)
+        if not os.path.isdir(d):
+            return f"파일 없음: {p}\n  폴더 자체가 없음: {d}"
+        try:
+            names = [n for n in os.listdir(d) if n.lower().endswith(".pdf")][:30]
+        except OSError as e:
+            names = [f"(폴더를 읽지 못함: {e})"]
+        return f"파일 없음: {p}\n  폴더는 있음. 폴더 안 PDF {len(names)}개: " + " | ".join(names)
+
     def default_dst(self, first_path):
         base = os.path.dirname(first_path)
         return os.path.join(os.path.dirname(base), os.path.basename(base) + "_삭제본")
@@ -250,9 +281,14 @@ class Api:
             return {"ok": False, "msg": "PDF 파일을 먼저 추가하세요."}
         if not dst:
             return {"ok": False, "msg": "저장 폴더를 정하세요."}
-        missing = [j["path"] for j in jobs if not os.path.isfile(j["path"])]
-        if missing:
-            return {"ok": False, "msg": f"찾을 수 없는 파일이 있습니다: {os.path.basename(missing[0])}"}
+        for j in jobs:                       # 경로가 조금 달라졌어도(한글 정규화·대소문자) 같은 파일을 다시 찾아 본다
+            fixed = self._find_file(j["path"])
+            if not fixed:
+                self._log(self._missing_detail(j["path"]))
+                return {"ok": False, "msg": f"파일을 찾을 수 없습니다: {j['path']}\n(옮기거나 지우지 않았는지 확인하고, 목록을 비운 뒤 다시 넣어 주세요. 자세한 내용은 '로그 보기')"}
+            if fixed != j["path"]:
+                self._log(f"경로 보정: {j['path']} → {fixed}")
+                j["path"] = fixed
         dst = os.path.abspath(dst)
         if any(os.path.dirname(j["path"]) == dst for j in jobs):
             return {"ok": False, "msg": "원본이 있는 폴더를 저장 폴더로 쓸 수 없습니다."}
@@ -288,6 +324,8 @@ class Api:
                 f = f"{stem}({k}){ext}"
             used.add(f)
             try:
+                if not os.path.isfile(path):
+                    raise FileNotFoundError(self._missing_detail(path))
                 hits, sources = redact_file(path, os.path.join(dst, f), cats, ocr=ocr)
                 report[f] = {"원본": path, "명단": info, "pages": {str(k + 1): v for k, v in sources.items()},
                              "hits": [h.as_dict() for h in hits]}
@@ -306,6 +344,11 @@ class Api:
                 self._log(f"[{n}/{len(jobs)}] {f} ✖ 오류\n{traceback.format_exc()}")
         with open(os.path.join(dst, "_report.json"), "w", encoding="utf-8") as fp:
             json.dump(report, fp, ensure_ascii=False, indent=1)
+        try:                                 # 문제가 생기면 이 파일만 보내 주면 됨
+            with open(os.path.join(dst, "_log.txt"), "w", encoding="utf-8") as fp:
+                fp.write("\n".join(self.logs))
+        except OSError:
+            pass
         self.running = False
         self._log(f"완료. 저장 위치: {dst}")
         self._emit("onAllDone", {"dst": dst})
