@@ -27,6 +27,10 @@ else:
 from engine import redact_file, CATEGORIES, DEFAULT_ON
 
 UI = os.path.join(BASE, "ui", "index.html")
+_FD = getattr(webview, "FileDialog", None)                  # pywebview 6 은 FileDialog.OPEN/FOLDER, 5 는 OPEN_DIALOG/FOLDER_DIALOG
+OPEN_DIALOG = _FD.OPEN if _FD else OPEN_DIALOG
+FOLDER_DIALOG = _FD.FOLDER if _FD else FOLDER_DIALOG
+LOG_FILE = os.path.join(os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__)), "로그.txt")
 
 # 저장 파일명 규칙. {이름}=원본 파일 이름(확장자 제외), {번호}=목록 순번(001, 002, …)
 # 명단 엑셀을 넣으면 {조번}(면접 조번) {수험번호} {접수번호} {대기실} 도 쓸 수 있다.
@@ -143,8 +147,11 @@ class Api:
 
     # ---------------- 명단 엑셀 (접수번호 → 면접 조번) ----------------
     def pick_roster(self):
-        r = self._dialog(webview.OPEN_DIALOG, allow_multiple=False,
-                         file_types=("엑셀 파일 (*.xlsx;*.xlsm)",))
+        try:
+            r = self._dialog(OPEN_DIALOG, allow_multiple=False,
+                             file_types=("엑셀 파일 (*.xlsx;*.xlsm)",))
+        except Exception:
+            e = self._fail("명단 선택"); return {"ok": False, "msg": e["error"]}
         p = self._one_path(r)
         if not p:
             return {"ok": False, "msg": None}
@@ -177,6 +184,7 @@ class Api:
                 form = self._win.native
                 if form is not None and form.InvokeRequired:
                     from System import Func, Type
+                    self._log("대화상자: UI 스레드로 넘겨서 엶")
                     box = {}
                     def _run():
                         try: box["v"] = fn()
@@ -189,20 +197,46 @@ class Api:
         return fn()
 
     def pick_files(self):
-        r = self._dialog(webview.OPEN_DIALOG, allow_multiple=True, file_types=("PDF 파일 (*.pdf)",))
-        return self.expand(list(r or []))
+        try:
+            r = self._dialog(OPEN_DIALOG, allow_multiple=True, file_types=("PDF 파일 (*.pdf)",))
+            self._log(f"파일 선택 대화상자 결과: {r!r}")
+            return {"items": self.expand(list(r or []))}
+        except Exception:
+            return self._fail("파일 선택")
 
     def pick_folder(self):
         """폴더 하나를 고르면 그 폴더(와 하위 폴더) 안의 PDF. {folder, items[, error]} 반환"""
-        r = self._dialog(webview.FOLDER_DIALOG)
-        self._log(f"폴더 선택 대화상자 결과: {r!r}")
-        raw = self._one_path(r)
-        if raw is None:
-            return {"folder": None, "items": []}            # 취소
-        folder = self._as_dir(raw)
-        if not folder:
-            self._log(f"폴더로 인식 못함: {raw!r}")
-            return {"folder": None, "items": [], "error": f"폴더로 인식하지 못했습니다: {raw}"}
+        try:
+            r = self._dialog(FOLDER_DIALOG)
+            self._log(f"폴더 선택 대화상자 결과: {r!r}")
+            raw = self._one_path(r)
+            if raw is None:
+                return {"folder": None, "items": []}            # 취소
+            folder = self._as_dir(raw)
+            if not folder:
+                self._log(f"폴더로 인식 못함: {raw!r}")
+                return {"folder": None, "items": [], "error": f"폴더로 인식하지 못했습니다: {raw}"}
+            return self._scan_folder(folder)
+        except Exception:
+            return self._fail("폴더 선택")
+
+    def add_path(self, text):
+        """사용자가 붙여넣은 경로(폴더 또는 PDF). 대화상자가 안 될 때의 우회로"""
+        try:
+            p = (text or "").strip().strip('"').strip()
+            self._log(f"경로 직접 입력: {p!r}")
+            if not p:
+                return {"folder": None, "items": [], "error": "경로를 붙여넣어 주세요"}
+            if os.path.isfile(p):
+                return {"folder": None, "items": self.expand([p])}
+            folder = self._as_dir(p)
+            if not folder:
+                return {"folder": None, "items": [], "error": f"그런 폴더나 파일이 없습니다: {p}"}
+            return self._scan_folder(folder)
+        except Exception:
+            return self._fail("경로 입력")
+
+    def _scan_folder(self, folder):
         items = self.expand([folder])
         if not items:
             try:
@@ -224,8 +258,13 @@ class Api:
         return None
 
     def pick_dst(self):
-        r = self._dialog(webview.FOLDER_DIALOG)
-        return self._one_path(r)
+        try:
+            r = self._dialog(FOLDER_DIALOG)
+            self._log(f"저장 폴더 대화상자 결과: {r!r}")
+            raw = self._one_path(r)
+            return {"path": self._as_dir(raw) if raw else None}
+        except Exception:
+            return self._fail("저장 폴더 선택")
 
     @staticmethod
     def _one_path(r):
@@ -295,11 +334,26 @@ class Api:
         return {"ok": True}
 
     def _emit(self, fn, payload):
-        self._win.evaluate_js(f"{fn}({json.dumps(payload, ensure_ascii=False)})")
+        try:
+            self._win.evaluate_js(f"{fn}({json.dumps(payload, ensure_ascii=False)})")
+        except Exception:
+            self._logs.append("화면 호출 실패 " + fn + "\n" + traceback.format_exc())
 
     def _log(self, s):
         self._logs.append(s)
+        try:                                 # 화면이 안 보여도 exe 옆 로그.txt 에 남긴다
+            with open(LOG_FILE, "a", encoding="utf-8") as fp:
+                fp.write(s + "\n")
+        except OSError:
+            pass
         self._emit("onLog", s)
+
+    def _fail(self, what):
+        """API 메서드 안에서 난 예외를 로그에 남기고 화면에 보일 값으로 바꾼다 (예외가 그대로 나가면 화면에선 아무 일도 안 생김)"""
+        tb = traceback.format_exc()
+        self._log(f"{what} 오류\n{tb}")
+        last = tb.strip().splitlines()[-1] if tb.strip() else "?"
+        return {"error": f"{what} 중 오류: {last}"}
 
     def _work(self, jobs, dst, ocr, name_pattern=DEFAULT_NAME):
         report, used = {}, set()
