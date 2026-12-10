@@ -193,15 +193,35 @@ class Api:
         return self.expand(list(r or []))
 
     def pick_folder(self):
-        """폴더 하나를 고르면 그 폴더 바로 안의 PDF만 (하위 폴더 제외). {folder, items} 반환"""
+        """폴더 하나를 고르면 그 폴더(와 하위 폴더) 안의 PDF. {folder, items[, error]} 반환"""
         r = self._dialog(webview.FOLDER_DIALOG)
         self._log(f"폴더 선택 대화상자 결과: {r!r}")
-        folder = self._one_path(r)
-        if not folder or not os.path.isdir(folder):
-            return {"folder": None, "items": []}
+        raw = self._one_path(r)
+        if raw is None:
+            return {"folder": None, "items": []}            # 취소
+        folder = self._as_dir(raw)
+        if not folder:
+            self._log(f"폴더로 인식 못함: {raw!r}")
+            return {"folder": None, "items": [], "error": f"폴더로 인식하지 못했습니다: {raw}"}
         items = self.expand([folder])
-        self._log(f"폴더 '{folder}' 안의 PDF {len(items)}개")
+        if not items:
+            try:
+                names = sorted(os.listdir(folder))[:40]
+            except OSError as e:
+                names = [f"(읽기 실패: {e})"]
+            self._log(f"폴더 '{folder}' 에 PDF 없음. 폴더 내용: " + " | ".join(names))
+        else:
+            self._log(f"폴더 '{folder}' 안의 PDF {len(items)}개 (하위 폴더 포함)")
         return {"folder": folder, "items": items}
+
+    @staticmethod
+    def _as_dir(p):
+        """대화상자가 준 값을 폴더 경로로. 폴더가 아니면 끝 조각을 떼고(파일 경로·'Folders' 꼬리) 다시 본다"""
+        p = str(p).strip().strip("{}").strip('"')
+        for c in (p, p.rstrip("\\/"), os.path.dirname(p.rstrip("\\/"))):
+            if c and os.path.isdir(c):
+                return os.path.abspath(c)
+        return None
 
     def pick_dst(self):
         r = self._dialog(webview.FOLDER_DIALOG)
@@ -217,17 +237,20 @@ class Api:
         return r[0] if len(r) else None
 
     def expand(self, paths):
-        """폴더는 그 폴더 바로 안의 PDF로 풀고(하위 폴더는 안 봄), 파일은 그대로. [{path, name, dir}] 반환"""
+        """폴더는 그 안의 PDF로 풀고(하위 폴더 포함, '_삭제본' 폴더는 제외), 파일은 그대로. [{path, name, dir}] 반환"""
         out = []
         if isinstance(paths, str):          # 문자열 하나가 오면 글자 단위로 쪼개지지 않게
             paths = [paths]
         for p in paths:
             if not isinstance(p, str):
-                continue
+                p = str(p)
             p = p.strip("{}")
             if os.path.isdir(p):
-                cands = [os.path.join(p, f) for f in sorted(os.listdir(p))
-                         if f.lower().endswith(".pdf") and os.path.isfile(os.path.join(p, f))]
+                cands = []
+                for root, dirs, fnames in os.walk(p):
+                    dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not d.endswith("_삭제본"))
+                    cands += [os.path.join(root, f) for f in sorted(fnames)
+                              if f.lower().endswith(".pdf") and os.path.isfile(os.path.join(root, f))]
             elif p.lower().endswith(".pdf") and os.path.isfile(p):
                 cands = [p]
             else:
@@ -236,37 +259,6 @@ class Api:
                 c = os.path.abspath(c)
                 out.append({"path": c, "name": os.path.basename(c), "dir": os.path.dirname(c)})
         return out
-
-    @staticmethod
-    def _find_file(p):
-        """그 경로의 파일을 돌려준다. 없으면 한글 정규화(NFC/NFD)·대소문자만 다른 같은 이름을 폴더에서 찾는다."""
-        import unicodedata
-        if os.path.isfile(p):
-            return p
-        for form in ("NFC", "NFD"):
-            q = unicodedata.normalize(form, p)
-            if os.path.isfile(q):
-                return q
-        d, b = os.path.dirname(p), os.path.basename(p)
-        want = unicodedata.normalize("NFC", b).casefold()
-        try:
-            for n in os.listdir(d):
-                if unicodedata.normalize("NFC", n).casefold() == want and os.path.isfile(os.path.join(d, n)):
-                    return os.path.join(d, n)
-        except OSError:
-            pass
-        return None
-
-    @staticmethod
-    def _missing_detail(p):
-        d = os.path.dirname(p)
-        if not os.path.isdir(d):
-            return f"파일 없음: {p}\n  폴더 자체가 없음: {d}"
-        try:
-            names = [n for n in os.listdir(d) if n.lower().endswith(".pdf")][:30]
-        except OSError as e:
-            names = [f"(폴더를 읽지 못함: {e})"]
-        return f"파일 없음: {p}\n  폴더는 있음. 폴더 안 PDF {len(names)}개: " + " | ".join(names)
 
     def default_dst(self, first_path):
         base = os.path.dirname(first_path)

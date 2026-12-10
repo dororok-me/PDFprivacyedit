@@ -95,7 +95,7 @@ pre{margin:0;background:#1d1b17;color:#e9e4d6;border-radius:14px;padding:14px;fo
  <div class="roster">
   <div class="field" onclick="pickRoster()" title="접수번호·면접 조번이 있는 엑셀을 넣으면 파일 이름 속 접수번호로 학생을 찾아&#10;{조번} {수험번호} {접수번호} {대기실} 로 파일명을 만들 수 있습니다"><span class="k">명단 엑셀 (선택)</span><span class="v empty" id="roster">접수번호 → 면접 조번 명단 (xlsx)</span><span>📑</span></div>
   <button class="lnk" id="rosterClear" onclick="clearRoster()" style="display:none">명단 해제</button>
-  <span id="rosterHint">명단을 넣으면 파일명이 자동으로 <b>{조번}</b>으로 바뀝니다 · 접수번호를 못 찾은 파일은 "미확인_원본이름"으로 저장</span>
+  <span id="rosterHint">명단을 넣으면 파일 이름이 <b>면접 조번</b>(예: 월요일 오전 1조 01번.pdf)으로 저장됩니다 · 접수번호를 못 찾은 파일은 "미확인_원본이름"으로 저장</span>
  </div>
 </section>
 
@@ -159,12 +159,13 @@ async function refreshLookup(){
   const m=await api().lookup(files.map(f=>f.path));
   files.forEach(f=>f.info=m[f.path]||null);
 }
+const ROSTER_HINT=$('rosterHint').innerHTML;
 async function pickRoster(){
   const r=await api().pick_roster();
   if(!r.ok){ if(r.msg)toast(r.msg); return }
   roster={name:r.name,count:r.count};
   const e=$('roster'); e.textContent=`${r.name} · ${r.count}명`; e.classList.remove('empty'); e.classList.add('on');
-  $('rosterClear').style.display=''; $('rosterHint').style.display='none';
+  $('rosterClear').style.display=''; $('rosterHint').innerHTML='파일명 칸의 <b>{조번}</b> 자리에 각 학생의 면접 조번이 들어갑니다 (예: 월요일 오전 1조 01번.pdf)';
   const np=$('namePat'); if(!np.value.trim()||np.value.trim()===DEFAULT_PAT) np.value=ROSTER_PAT;
   await refreshLookup(); renderRows();
   const miss=files.filter(f=>f.info===null).length;
@@ -173,18 +174,20 @@ async function pickRoster(){
 async function clearRoster(){
   await api().clear_roster(); roster=null;
   const e=$('roster'); e.textContent='접수번호 → 면접 조번 명단 (xlsx)'; e.classList.add('empty'); e.classList.remove('on');
-  $('rosterClear').style.display='none'; $('rosterHint').style.display='';
+  $('rosterClear').style.display='none'; $('rosterHint').innerHTML=ROSTER_HINT;
   const np=$('namePat'); if(np.value.trim()===ROSTER_PAT) np.value=DEFAULT_PAT;
   await refreshLookup(); renderRows();
 }
 async function pickFiles(){addItems(await api().pick_files())}
 async function pickFolder(){
   const r=await api().pick_folder();
-  if(!r||!r.folder) return;                                   // 취소
-  if(!r.items.length){toast('이 폴더에는 PDF 파일이 없어요 (하위 폴더는 보지 않습니다)');return}
+  if(!r) return;
+  if(r.error){toast(r.error+' — 로그 보기를 확인해 주세요');return}
+  if(!r.folder) return;                                       // 취소
+  if(!r.items.length){toast('이 폴더(하위 폴더 포함)에는 PDF 파일이 없어요: '+r.folder);return}
   // 폴더 선택은 "그 폴더의 PDF만" — 이전에 넣어 둔 다른 폴더의 파일이 섞여 처리되지 않도록 목록을 교체
   const had=files.length; files=[]; setRun(false);
-  if(!dstPath||had){dstPath=await api().default_dst(r.items[0].path); renderDst()}
+  if(!dstPath||had){dstPath=await api().default_dst(r.folder+'/_'); renderDst()}
   await addItems(r.items,true);
   toast(had?`목록을 비우고 이 폴더의 PDF ${r.items.length}개만 넣었어요`:`폴더의 PDF ${r.items.length}개 추가`);
 }
