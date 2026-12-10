@@ -34,7 +34,7 @@ header{display:flex;align-items:center}
 .bottom{display:flex;align-items:center;gap:14px;margin-top:22px}
 .field{flex:1;min-width:0;background:#faf8f2;border:1px solid #e6e1d5;border-radius:16px;padding:12px 16px;font-size:14px;display:flex;align-items:center;gap:10px;cursor:pointer}
 .field .k{color:#888;white-space:nowrap}.field .v{flex:1;color:#333;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.field .v.empty{color:#aaa}
-.field.name{flex:0 0 240px;cursor:default}.field input{flex:1;min-width:0;border:0;background:transparent;font:inherit;color:#333;user-select:text;outline:none}
+.field.name{flex:0 0 210px;cursor:default}.field input{flex:1;min-width:0;border:0;background:transparent;font:inherit;color:#333;user-select:text;outline:none}
 .field .help{color:#aaa;font-size:12px;cursor:help}
 .roster{display:flex;align-items:center;gap:12px;margin-top:10px;font-size:13px;color:#666}
 .roster .field{flex:0 1 520px}.roster .v.on{color:#1a6e3a;font-weight:600}
@@ -88,6 +88,7 @@ pre{margin:0;background:#1d1b17;color:#e9e4d6;border-radius:14px;padding:14px;fo
  <div class="bottom">
   <div class="field" onclick="pickDst()"><span class="k">저장 →</span><span class="v empty" id="dst">저장 폴더를 정하세요</span><span>📂</span></div>
   <div class="field name" title="저장될 파일 이름 규칙&#10;{이름} = 원본 파일 이름 (확장자 제외)&#10;{번호} = 목록 순번 (001, 002, …)&#10;명단 엑셀을 넣으면: {조번} {수험번호} {접수번호} {대기실}&#10;예) {이름}_삭제본 → 홍길동_삭제본.pdf&#10;예) {조번} → 월요일 오전 1조 01번.pdf&#10;예) {수험번호}_{조번} → 21001_월요일 오전 1조 01번.pdf"><span class="k">파일명</span><input id="namePat" value="{이름}_삭제본" spellcheck="false"><span class="help">ⓘ</span></div>
+  <button class="btn" id="gradesBtn" onclick="extractGrades()" style="padding:14px 20px;white-space:nowrap" title="2·3학년 1·2학기 국·영·사 성취도(A~E)를 엑셀로">📊 성적 추출</button>
   <button class="btn" id="openBtn" onclick="openDst()" style="padding:14px 20px;white-space:nowrap">📂 저장된 폴더 열기</button>
   <button class="cta" id="run" onclick="run()"><span class="dot" id="runDot">▶</span><span id="runTxt">삭제 실행</span></button>
  </div>
@@ -234,6 +235,14 @@ async function run(){
 }
 function onFileDone(d){const f=files.find(x=>x.path===d.path); if(f){f.hits=d.hits; f.status=d.error?'err':d.warn?'warn':'done'}
   $('bar').style.width=(d.n/d.total*100)+'%'; $('sLast').textContent=`최근: ${f?f.name:''} · ${d.hits}곳 삭제`; renderRows()}
+async function extractGrades(){
+  if(running)return;
+  const r=await api().extract_grades(files.map(f=>f.path),dstPath);
+  if(!r.ok){toast(r.msg);return}
+  running=true; $('gradesBtn').disabled=true; $('gradesBtn').textContent='⏳ 추출 중…';
+}
+function onGradesDone(d){running=false; $('gradesBtn').disabled=false; $('gradesBtn').textContent='📊 성적 추출';
+  toast(d.ok?`성취도_추출.xlsx 저장 완료 (${d.n}명${d.errors?', 오류 '+d.errors:''})`:'성적 추출 실패 — 로그를 확인하세요')}
 function onAllDone(d){running=false; $('run').disabled=false; setRun(true); toast('완료 — 저장된 폴더 열기로 확인하세요')}
 function onLog(s){logs.push(s); if($('logPanel').classList.contains('show'))$('logBody').textContent=logs.join('\n')}
 function showLog(){$('logBody').textContent=logs.length?logs.join('\n'):'(아직 없음)'; $('logPanel').classList.add('show')}
