@@ -60,9 +60,8 @@ jobs:
         continue-on-error: true
         with:
           name: PDF개인정보삭제기-mac
-          path: dist/PDF개인정보삭제기-mac.zip
+          path: dist/PDFprivacyedit-mac.zip
           retention-days: 3
-      - run: cp "dist/PDF개인정보삭제기-mac.zip" dist/PDFprivacyedit-mac.zip
       - name: Release 에 올리기
         uses: softprops/action-gh-release@v2
         with:
