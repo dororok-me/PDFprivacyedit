@@ -4,3 +4,4 @@ build/
 dist/
 *.spec
 오류기록.txt
+ui/build.txt

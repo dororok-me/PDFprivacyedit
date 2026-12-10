@@ -18,6 +18,8 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -r requirements.txt pyinstaller
+      - run: echo "${{ github.run_number }}" > ui/build.txt
+        shell: bash
       - name: Tesseract 다운로드 (한국어 포함)
         shell: pwsh
         run: |
@@ -54,6 +56,8 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -r requirements.txt pyinstaller
+      - run: echo "${{ github.run_number }}" > ui/build.txt
+        shell: bash
       - run: pyinstaller --noconfirm --windowed --name "PDF개인정보삭제기" --add-data "ui:ui" --hidden-import grades --collect-all openpyxl --collect-all webview --hidden-import webview.platforms.cocoa app_web.py
       - run: cd dist && zip -r "PDFprivacyedit-mac.zip" "PDF개인정보삭제기.app"
       - uses: actions/upload-artifact@v4

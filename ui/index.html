@@ -75,7 +75,7 @@ pre{margin:0;background:#1d1b17;color:#e9e4d6;border-radius:14px;padding:14px;fo
 <body>
 <header>
  <img class="emblem" src="pf.png" alt="">
- <div class="logo">PDF 개인 정보<br>제거기<small>© 부산외국어고등학교</small></div>
+ <div class="logo">PDF 개인 정보<br>제거기<small>© 부산외국어고등학교 · <span id="build">빌드 ?</span></small></div>
 </header>
 
 <section class="card">
@@ -136,7 +136,7 @@ const $=id=>document.getElementById(id);
 const api=()=>window.pywebview.api;
 
 window.addEventListener('pywebviewready', async()=>{
-  const c=await api().categories(); CATS=c.all; global=new Set(c.default); if(c.name_pattern){DEFAULT_PAT=c.name_pattern;$('namePat').value=c.name_pattern} if(c.roster_pattern)ROSTER_PAT=c.roster_pattern; renderChips();
+  const c=await api().categories(); CATS=c.all; global=new Set(c.default); if(c.name_pattern){DEFAULT_PAT=c.name_pattern;$('namePat').value=c.name_pattern} if(c.roster_pattern)ROSTER_PAT=c.roster_pattern; if(c.build)$('build').textContent='빌드 '+c.build; renderChips();
 });
 // 브라우저에서 화면만 볼 때(pywebview 없음) 기본 항목으로 표시
 setTimeout(()=>{ if(!Object.keys(CATS).length){

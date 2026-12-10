@@ -30,6 +30,14 @@ UI = os.path.join(BASE, "ui", "index.html")
 _FD = getattr(webview, "FileDialog", None)                  # pywebview 6 은 FileDialog.OPEN/FOLDER, 5 는 OPEN_DIALOG/FOLDER_DIALOG
 OPEN_DIALOG = _FD.OPEN if _FD else OPEN_DIALOG
 FOLDER_DIALOG = _FD.FOLDER if _FD else FOLDER_DIALOG
+def _read_build():
+    """빌드 때 ui/build.txt 에 적어 둔 번호 (어느 exe 를 쓰는지 화면·로그에서 바로 알 수 있게)"""
+    try:
+        with open(os.path.join(BASE, "ui", "build.txt"), encoding="utf-8") as fp:
+            return fp.read().strip() or "개발판"
+    except OSError:
+        return "개발판"
+BUILD = _read_build()
 LOG_FILE = os.path.join(os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__)), "로그.txt")
 
 # 저장 파일명 규칙. {이름}=원본 파일 이름(확장자 제외), {번호}=목록 순번(001, 002, …)
@@ -143,7 +151,7 @@ class Api:
     # ---------------- 상태 ----------------
     def categories(self):
         return {"all": CATEGORIES, "default": sorted(DEFAULT_ON), "name_pattern": DEFAULT_NAME,
-                "roster_pattern": ROSTER_NAME}
+                "roster_pattern": ROSTER_NAME, "build": BUILD}
 
     # ---------------- 명단 엑셀 (접수번호 → 면접 조번) ----------------
     def pick_roster(self):
@@ -488,6 +496,7 @@ class Api:
 if __name__ == "__main__":
     try:
         api = Api()
+        api._logs.append(f"빌드 {BUILD}")
         api._win = webview.create_window("PDF 개인 정보 제거기", UI, js_api=api, width=1060, height=780,
                                         min_size=(900, 620), background_color="#f3efe6")
         api._win.events.loaded += api.attach_drop
