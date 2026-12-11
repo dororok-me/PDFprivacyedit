@@ -498,7 +498,7 @@ if __name__ == "__main__":
         api = Api()
         api._logs.append(f"빌드 {BUILD}")
         api._win = webview.create_window("PDF 개인 정보 제거기", UI, js_api=api, width=1060, height=780,
-                                        min_size=(900, 620), background_color="#f3efe6")
+                                        min_size=(900, 620), background_color="#f3efe6", text_select=True)
         api._win.events.loaded += api.attach_drop
         webview.start(debug=False)
     except Exception:

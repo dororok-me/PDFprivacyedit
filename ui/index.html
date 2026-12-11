@@ -34,7 +34,7 @@ header{display:flex;align-items:center}
 .bottom{display:flex;align-items:center;gap:14px;margin-top:22px}
 .field{flex:1;min-width:0;background:#faf8f2;border:1px solid #e6e1d5;border-radius:16px;padding:12px 16px;font-size:14px;display:flex;align-items:center;gap:10px;cursor:pointer}
 .field .k{color:#888;white-space:nowrap}.field .v{flex:1;color:#333;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.field .v.empty{color:#aaa}
-.field.name{flex:0 0 210px;cursor:default}.field input{flex:1;min-width:0;border:0;background:transparent;font:inherit;color:#333;user-select:text;outline:none}
+.field.name{flex:0 0 250px;cursor:text}.field input{flex:1;min-width:0;border:1px solid #ddd6c6;border-radius:9px;background:#fff;padding:6px 9px;font:inherit;color:#333;user-select:text;-webkit-user-select:text;cursor:text;outline:none}.field input:focus{border-color:#f2b705;box-shadow:0 0 0 3px rgba(242,183,5,.25)}
 .field .help{color:#aaa;font-size:12px;cursor:help}
 .roster{display:flex;align-items:center;gap:12px;margin-top:10px;font-size:13px;color:#666}
 .roster .field{flex:0 1 520px}.roster .v.on{color:#1a6e3a;font-weight:600}
@@ -93,7 +93,7 @@ pre{margin:0;background:#1d1b17;color:#e9e4d6;border-radius:14px;padding:14px;fo
  <div class="chips" id="chips"><span class="lbl">삭제할 항목:</span></div>
  <div class="bottom">
   <div class="field" onclick="pickDst()"><span class="k">결과 저장 →</span><span class="v empty" id="dst">결과를 저장할 폴더</span><span>📂</span></div>
-  <div class="field name" title="저장될 파일 이름 규칙&#10;{이름} = 원본 파일 이름 (확장자 제외)&#10;{번호} = 목록 순번 (001, 002, …)&#10;명단 엑셀을 넣으면: {조번} {수험번호} {접수번호} {대기실}&#10;예) {이름}_삭제본 → 홍길동_삭제본.pdf&#10;예) {조번} → 월요일 오전 1조 01번.pdf&#10;예) {수험번호}_{조번} → 21001_월요일 오전 1조 01번.pdf"><span class="k">파일명</span><input id="namePat" value="{이름}_삭제본" spellcheck="false"><span class="help">ⓘ</span></div>
+  <div class="field name" onclick="$('namePat').focus()" title="저장될 파일 이름 규칙&#10;{이름} = 원본 파일 이름 (확장자 제외)&#10;{번호} = 목록 순번 (001, 002, …)&#10;명단 엑셀을 넣으면: {조번} {수험번호} {접수번호} {대기실}&#10;예) {이름}_삭제본 → 홍길동_삭제본.pdf&#10;예) {조번} → 월요일 오전 1조 01번.pdf&#10;예) {수험번호}_{조번} → 21001_월요일 오전 1조 01번.pdf"><span class="k">파일명</span><input id="namePat" list="patList" value="{이름}_삭제본" spellcheck="false" placeholder="예) {이름}_삭제본" autocomplete="off"><datalist id="patList"><option value="{이름}_삭제본"><option value="{이름}"><option value="{조번}"><option value="{수험번호}_{조번}"><option value="{접수번호}_{이름}"><option value="지원자{번호}"></datalist><span class="help" onclick="toast('파일명 칸은 직접 고쳐 쓸 수 있어요. {이름}=원본 이름, {번호}=순번, 명단을 넣으면 {조번} {수험번호} {접수번호} {대기실}')">ⓘ</span></div>
   <button class="btn" id="gradesBtn" onclick="extractGrades()" style="padding:14px 20px;white-space:nowrap" title="2·3학년 1·2학기 국·영·사 성취도(A~E)를 엑셀로">📊 성적 추출</button>
   <button class="btn" id="openBtn" onclick="openDst()" style="padding:14px 20px;white-space:nowrap">📂 저장된 폴더 열기</button>
   <button class="cta" id="run" onclick="run()"><span class="dot" id="runDot">▶</span><span id="runTxt">삭제 실행</span></button>
