@@ -32,9 +32,15 @@ header{display:flex;align-items:center}
 .chip i{width:8px;height:8px;border-radius:50%;background:#bbb}.chip.on{border-color:#111}.chip.on i{background:#f6c634}
 .chip.ml{margin-left:auto}
 .bottom{display:flex;align-items:center;gap:14px;margin-top:22px}
-.field{flex:1;background:#faf8f2;border:1px solid #e6e1d5;border-radius:16px;padding:12px 16px;font-size:14px;display:flex;align-items:center;gap:10px;cursor:pointer}
-.field .k{color:#888}.field .v{flex:1;color:#333;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.field .v.empty{color:#aaa}
-.cta{display:inline-flex;align-items:center;gap:14px;background:#111;color:#fff;border-radius:40px;padding:8px 26px 8px 8px;font-weight:700;font-size:18px}
+.field{flex:1;min-width:0;background:#faf8f2;border:1px solid #e6e1d5;border-radius:16px;padding:12px 16px;font-size:14px;display:flex;align-items:center;gap:10px;cursor:pointer}
+.field .k{color:#888;white-space:nowrap}.field .v{flex:1;color:#333;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.field .v.empty{color:#aaa}
+.field.name{flex:0 0 250px;cursor:text}.field input{flex:1;min-width:0;border:1px solid #ddd6c6;border-radius:9px;background:#fff;padding:6px 9px;font:inherit;color:#333;user-select:text;-webkit-user-select:text;cursor:text;outline:none}.field input:focus{border-color:#f2b705;box-shadow:0 0 0 3px rgba(242,183,5,.25)}
+.field .help{color:#aaa;font-size:12px;cursor:help}
+.roster{display:flex;align-items:center;gap:12px;margin-top:10px;font-size:13px;color:#666}
+.roster .field{flex:0 1 520px}.roster .v.on{color:#1a6e3a;font-weight:600}
+.roster .lnk{padding:0}
+.row .grp{color:#1a6e3a;font-size:12px;white-space:nowrap;margin-left:6px}.row .grp.none{color:#c33}
+.cta{display:inline-flex;align-items:center;gap:14px;white-space:nowrap;background:#111;color:#fff;border-radius:40px;padding:8px 26px 8px 8px;font-weight:700;font-size:18px}
 .cta:hover{background:#000}.cta:disabled{opacity:.45;cursor:default}
 .cta .dot{width:44px;height:44px;border-radius:50%;background:#f6c634;display:flex;align-items:center;justify-content:center;color:#111;font-size:15px}
 
@@ -51,6 +57,7 @@ header{display:flex;align-items:center}
 .row:nth-child(odd){background:#f7f4ec}.row:hover{background:#f3edd8}.row.sel{outline:1.5px solid #111}
 .row .st{margin-left:auto;font-size:12px;color:#888;white-space:nowrap}.row .st.done{color:#1a9a4a;font-weight:600}.row .st.warn{color:#c80}.row .st.err{color:#c33}
 .row .star{color:#d9a900;font-size:12px}
+.row .dir{color:#999;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:45%;margin-left:6px}
 .empty{color:#999;font-size:13px;padding:24px;text-align:center}
 
 /* 개별 설정 / 로그 패널 */
@@ -68,21 +75,33 @@ pre{margin:0;background:#1d1b17;color:#e9e4d6;border-radius:14px;padding:14px;fo
 <body>
 <header>
  <img class="emblem" src="pf.png" alt="">
- <div class="logo">PDF 개인 정보<br>제거기<small>by 강동욱</small></div>
+ <div class="logo">PDF 개인 정보<br>제거기<small>© 부산외국어고등학교 · <span id="build">빌드 ?</span></small></div>
 </header>
 
 <section class="card">
  <div class="drop" id="drop" tabindex="0" onclick="pickFiles()">
   <span class="ic">📥</span>
   <span class="t">PDF 파일이나 폴더를 여기에 놓으세요</span>
-  <span class="sub">또는 클릭해서 파일 선택 · <a href="#" onclick="event.stopPropagation();pickFolder();return false" style="color:#333">폴더 선택</a> · 현재 <b id="cnt">0</b>개</span>
+  <span class="sub">또는 아래 버튼으로 넣기 · 현재 <b id="cnt">0</b>개</span>
+  <span class="sub" style="display:flex;gap:8px;justify-content:center;margin-top:10px">
+   <button class="btn" onclick="event.stopPropagation();pickFiles()">📄 파일 선택</button>
+   <button class="btn" onclick="event.stopPropagation();pickFolder()">📁 폴더 선택 (안의 PDF 전부)</button>
+   <button class="btn" onclick="event.stopPropagation();togglePathBox()">⌨ 경로 붙여넣기</button>
+  </span>
  </div>
+ <div id="pathBox" style="margin:8px 0 0;display:none"><div class="field" style="cursor:default"><span class="k">폴더 경로</span><input id="pathIn" placeholder="예) C:\Users\이름\Desktop\생기부  (탐색기 주소창을 복사해 붙여넣고 Enter)" spellcheck="false" onkeydown="if(event.key==='Enter')addPath()"><button class="btn" style="padding:6px 12px" onclick="addPath()">넣기</button></div></div>
  <div class="chips" id="chips"><span class="lbl">삭제할 항목:</span></div>
  <div class="bottom">
-  <div class="field" onclick="pickDst()"><span class="k">저장 →</span><span class="v empty" id="dst">저장 폴더를 정하세요</span><span>📂</span></div>
+  <div class="field" onclick="pickDst()"><span class="k">결과 저장 →</span><span class="v empty" id="dst">결과를 저장할 폴더</span><span>📂</span></div>
+  <div class="field name" onclick="$('namePat').focus()" title="저장될 파일 이름 규칙&#10;{이름} = 원본 파일 이름 (확장자 제외)&#10;{번호} = 목록 순번 (001, 002, …)&#10;명단 엑셀을 넣으면: {조번} {수험번호} {접수번호} {대기실}&#10;예) {이름}_삭제본 → 홍길동_삭제본.pdf&#10;예) {조번} → 월요일 오전 1조 01번.pdf&#10;예) {수험번호}_{조번} → 21001_월요일 오전 1조 01번.pdf"><span class="k">파일명</span><input id="namePat" list="patList" value="{이름}_삭제본" spellcheck="false" placeholder="예) {이름}_삭제본" autocomplete="off"><datalist id="patList"><option value="{이름}_삭제본"><option value="{이름}"><option value="{조번}"><option value="{수험번호}_{조번}"><option value="{접수번호}_{이름}"><option value="지원자{번호}"></datalist><span class="help" onclick="toast('파일명 칸은 직접 고쳐 쓸 수 있어요. {이름}=원본 이름, {번호}=순번, 명단을 넣으면 {조번} {수험번호} {접수번호} {대기실}')">ⓘ</span></div>
   <button class="btn" id="gradesBtn" onclick="extractGrades()" style="padding:14px 20px;white-space:nowrap" title="2·3학년 1·2학기 국·영·사 성취도(A~E)를 엑셀로">📊 성적 추출</button>
   <button class="btn" id="openBtn" onclick="openDst()" style="padding:14px 20px;white-space:nowrap">📂 저장된 폴더 열기</button>
   <button class="cta" id="run" onclick="run()"><span class="dot" id="runDot">▶</span><span id="runTxt">삭제 실행</span></button>
+ </div>
+ <div class="roster">
+  <div class="field" onclick="pickRoster()" title="접수번호·면접 조번이 있는 엑셀을 넣으면 파일 이름 속 접수번호로 학생을 찾아&#10;{조번} {수험번호} {접수번호} {대기실} 로 파일명을 만들 수 있습니다"><span class="k">명단 엑셀 (선택)</span><span class="v empty" id="roster">접수번호 → 면접 조번 명단 (xlsx)</span><span>📑</span></div>
+  <button class="lnk" id="rosterClear" onclick="clearRoster()" style="display:none">명단 해제</button>
+  <span id="rosterHint">명단을 넣으면 파일 이름이 <b>면접 조번</b>(예: 월요일 오전 1조 01번.pdf)으로 저장됩니다 · 접수번호를 못 찾은 파일은 "미확인_원본이름"으로 저장</span>
  </div>
 </section>
 
@@ -112,18 +131,19 @@ pre{margin:0;background:#1d1b17;color:#e9e4d6;border-radius:14px;padding:14px;fo
 
 <script>
 let CATS={}, global=new Set(), files=[], dstPath="", ocr=true, running=false, sel=null, fpSet=null, logs=[];
+let DEFAULT_PAT="{이름}_삭제본", ROSTER_PAT="{조번}", roster=null;   // roster: {name,count} 명단이 들어 있으면
 const $=id=>document.getElementById(id);
 const api=()=>window.pywebview.api;
 
 window.addEventListener('pywebviewready', async()=>{
-  const c=await api().categories(); CATS=c.all; global=new Set(c.default); renderChips();
+  const c=await api().categories(); CATS=c.all; global=new Set(c.default); if(c.name_pattern){DEFAULT_PAT=c.name_pattern;$('namePat').value=c.name_pattern} if(c.roster_pattern)ROSTER_PAT=c.roster_pattern; if(c.build)$('build').textContent='빌드 '+c.build; renderChips();
 });
 // 브라우저에서 화면만 볼 때(pywebview 없음) 기본 항목으로 표시
 setTimeout(()=>{ if(!Object.keys(CATS).length){
-  CATS={name:"성명",rrn:"주민등록번호",birth:"생년월일",phone:"전화번호",email:"이메일",address:"주소",photo:"사진",class_no:"반/번호",reg_no:"대장번호",school:"학교명",footer:"출력정보(IP)"};
-  global=new Set(["name","rrn","birth","phone","email","address","photo","footer"]); renderChips(); }},800);
+  CATS={name:"성명",rrn:"주민등록번호",birth:"생년월일",phone:"전화번호",email:"이메일",address:"주소",photo:"사진",enroll:"학적사항",class_no:"반/번호",reg_no:"대장번호",school:"학교명",footer:"출력정보(IP)"};
+  global=new Set(["name","rrn","birth","phone","email","address","photo","enroll","class_no","footer"]); renderChips(); }},800);
 
-function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2200)}
+function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),Math.min(9000,2200+m.length*45))}
 function chipHtml(k,on){return `<button class="chip ${on?'on':''}" data-k="${k}"><i></i>${CATS[k]}</button>`}
 function renderChips(){
   const box=$('chips'); box.innerHTML='<span class="lbl">삭제할 항목:</span>'+Object.keys(CATS).map(k=>chipHtml(k,global.has(k))).join('');
@@ -134,14 +154,71 @@ function isOverride(f){if(!f.override)return false; const a=[...f.override].sort
 
 let doneState=false;
 function setRun(done){ doneState=done; $('run').classList.toggle('done',done); $('runTxt').textContent=done?'작업 완료':'삭제 실행'; $('runDot').textContent=done?'✔':'▶' }
-async function addItems(items){
+async function addItems(items,quiet){
   let n=0; if(doneState) setRun(false); for(const it of items){ if(!files.some(f=>f.path===it.path)){files.push({...it,status:'wait'});n++} }
   if(files.length&&!dstPath){dstPath=await api().default_dst(files[0].path); renderDst()}
-  renderRows(); toast(`PDF ${n}개 추가`);
+  await refreshLookup(); renderRows(); if(!quiet) toast(`PDF ${n}개 추가`);
 }
-async function pickFiles(){addItems(await api().pick_files())}
-async function pickFolder(){addItems(await api().pick_folder())}
-async function pickDst(){const d=await api().pick_dst(); if(d){dstPath=d;renderDst()}}
+// 명단 엑셀: 각 파일이 명단의 누구인지(조번) 미리 조회
+async function refreshLookup(){
+  if(!roster||!files.length){files.forEach(f=>f.info=undefined);return}
+  const m=await api().lookup(files.map(f=>f.path));
+  files.forEach(f=>f.info=m[f.path]||null);
+}
+const ROSTER_HINT=$('rosterHint').innerHTML;
+async function pickRoster(){
+  const r=await api().pick_roster();
+  if(!r.ok){ if(r.msg)toast(r.msg); return }
+  roster={name:r.name,count:r.count};
+  const e=$('roster'); e.textContent=`${r.name} · ${r.count}명`; e.classList.remove('empty'); e.classList.add('on');
+  $('rosterClear').style.display=''; $('rosterHint').innerHTML='파일명 칸의 <b>{조번}</b> 자리에 각 학생의 면접 조번이 들어갑니다 (예: 월요일 오전 1조 01번.pdf)';
+  const np=$('namePat'); if(!np.value.trim()||np.value.trim()===DEFAULT_PAT) np.value=ROSTER_PAT;
+  await refreshLookup(); renderRows();
+  const miss=files.filter(f=>f.info===null).length;
+  toast(miss?`명단 ${r.count}명 불러옴 · 접수번호를 못 찾은 파일 ${miss}개`:`명단 ${r.count}명 불러옴`);
+}
+async function clearRoster(){
+  await api().clear_roster(); roster=null;
+  const e=$('roster'); e.textContent='접수번호 → 면접 조번 명단 (xlsx)'; e.classList.add('empty'); e.classList.remove('on');
+  $('rosterClear').style.display='none'; $('rosterHint').innerHTML=ROSTER_HINT;
+  const np=$('namePat'); if(np.value.trim()===ROSTER_PAT) np.value=DEFAULT_PAT;
+  await refreshLookup(); renderRows();
+}
+async function pickFiles(){const r=await api().pick_files(); if(r&&r.error){toast(r.error+' — 로그 보기');return} addItems(r&&r.items?r.items:(Array.isArray(r)?r:[]))}
+async function addPath(){
+  const t=$('pathIn').value; if(!t.trim()){toast('폴더 경로를 붙여넣어 주세요');return}
+  const r=await api().add_path(t); if(r.error){toast(r.error);return}
+  if(!r.items.length){toast('PDF 파일이 없어요: '+(r.folder||t));return}
+  if(r.folder){const had=files.length; files=[]; setRun(false); if(!dstPath||had){dstPath=await api().default_dst(r.folder+'/_'); renderDst()}}
+  await addItems(r.items,true); toast(`PDF ${r.items.length}개 추가`); $('pathBox').style.display='none'; $('pathIn').value='';
+}
+function togglePathBox(){const b=$('pathBox'); b.style.display=b.style.display==='none'?'':'none'; if(b.style.display!=='none')$('pathIn').focus()}
+window.addEventListener('unhandledrejection',e=>{const m=(e.reason&&(e.reason.message||e.reason))||'알 수 없는 오류'; toast('오류: '+m); onLog('화면 오류: '+m)});
+window.addEventListener('error',e=>{toast('화면 오류: '+e.message); onLog('화면 오류: '+e.message)});
+async function pickFolder(){
+  const r=await api().pick_folder();
+  if(!r) return;
+  if(r.error){toast(r.error+' — 로그 보기를 확인해 주세요');return}
+  if(!r.folder){toast('폴더 선택이 취소됐거나 결과가 비었어요 (안 열리면 "경로 붙여넣기"를 써 보세요)');return}
+  if(!r.items.length){toast('이 폴더(하위 폴더 포함)에는 PDF 파일이 없어요: '+r.folder);return}
+  // 폴더 선택은 "그 폴더의 PDF만" — 이전에 넣어 둔 다른 폴더의 파일이 섞여 처리되지 않도록 목록을 교체
+  const had=files.length; files=[]; setRun(false);
+  if(!dstPath||had){dstPath=await api().default_dst(r.folder+'/_'); renderDst()}
+  await addItems(r.items,true);
+  toast(had?`목록을 비우고 이 폴더의 PDF ${r.items.length}개만 넣었어요`:`폴더의 PDF ${r.items.length}개 추가`);
+}
+async function pickDst(){
+  const r=await api().pick_dst(); if(r&&r.error){toast(r.error+' — 로그 보기');return}
+  const d=r&&r.path!==undefined?r.path:r; if(!d)return;
+  if(!files.length){                 // 목록이 비었는데 원본이 든 폴더를 '저장'에 고른 경우: 그 폴더를 작업 대상으로 넣어 준다
+    const s=await api().add_path(d);
+    if(s&&s.items&&s.items.length){
+      await addItems(s.items,true); dstPath=await api().default_dst(d+'/_'); renderDst();
+      toast(`고른 폴더에 PDF ${s.items.length}개가 있어 작업 목록에 넣었어요. 결과는 옆의 "${dstPath.split(/[\\/]/).pop()}" 폴더에 저장됩니다`); return;
+    }
+  }
+  dstPath=d; renderDst();
+}
 function renderDst(){const e=$('dst'); e.textContent=dstPath||'저장 폴더를 정하세요'; e.classList.toggle('empty',!dstPath)}
 async function openDst(){ if(!(await api().open_folder(dstPath))) toast('아직 저장된 폴더가 없습니다') }
 function toggleOcr(){ocr=!ocr; $('ocrBtn').querySelector('.n').textContent=ocr?'켬':'끔'}
@@ -161,7 +238,8 @@ function renderRows(){
   if(!files.length){r.innerHTML='<div class="empty">아직 파일이 없습니다. 위에 끌어다 놓거나 클릭해서 추가하세요.</div>'}
   else r.innerHTML=files.map((f,i)=>{
     const st={wait:['대기',''],done:[`✔ ${f.hits}곳`,'done'],warn:[`⚠ ${f.hits}곳 · 텍스트 없음`,'warn'],err:['✖ 오류','err']}[f.status];
-    return `<div class="row ${sel===i?'sel':''}" onclick="openFile(${i})">📄 ${f.name} ${isOverride(f)?'<span class="star">★</span>':''}<span class="st ${st[1]}">${st[0]}</span></div>`}).join('');
+    const grp=!roster?'':(f.info?`<span class="grp">→ ${f.info['조번']}</span>`:'<span class="grp none">⚠ 명단에 접수번호 없음</span>');
+    return `<div class="row ${sel===i?'sel':''}" onclick="openFile(${i})" title="${f.path}">📄 ${f.name} ${isOverride(f)?'<span class="star">★</span>':''}${grp}<span class="dir">${f.dir||''}</span><span class="st ${st[1]}">${st[0]}</span></div>`}).join('');
   $('sDone').textContent=files.filter(f=>f.status==='done').length;
   $('sWait').textContent=files.filter(f=>f.status==='wait').length;
   $('sWarn').textContent=files.filter(f=>f.status==='warn'||f.status==='err').length;
@@ -181,7 +259,7 @@ async function run(){
   if(running)return;
   if(doneState){toast('이미 완료된 작업이에요. 새 파일을 추가하면 다시 실행할 수 있어요');return}
   const jobs=files.map(f=>({path:f.path,cats:[...catsFor(f)]}));
-  const r=await api().run(jobs,dstPath,ocr);
+  const r=await api().run(jobs,dstPath,ocr,$('namePat').value);
   if(!r.ok){toast(r.msg);return}
   running=true; $('run').disabled=true; files.forEach(f=>f.status='wait'); $('bar').style.width='0'; renderRows();
 }
